@@ -1,0 +1,10 @@
+{
+  "kind": "evm_contracts",
+  "contracts": [
+    {
+      "contract": "TimeLockMerkleDropH09",
+      "constructorArgs": []
+    }
+  ],
+  "notes": "On Sepolia, TimeLockMerkleDropH09 (symbol TLMD09, totalSupply 0) records one verified Merkle claim per index for Hour 09 of the cee.wtf Secret Santa (#simsanta) drop. It takes no constructor arguments and its constructor does not read the clock, so deployment succeeds at any time. Claims open at UNLOCK_AT 1798682400 (2026-12-31T02:00:00Z) and close at EXPIRES_AT 1798768800 (2027-01-01T02:00:00Z) against MERKLE_ROOT 0xf8bb0e476f5f3a25a28efc80259018f00f923f9b42171daf3ad5e9d156cbcefd. It mints no token and charges no fees, and it cannot be paused or upgraded. The only privileged function is sweepAfterExpiry, which is guarded against reentrancy. It may be called only once block.timestamp >= EXPIRES_AT, and only by the launch owner 0x293a101c65a367263141e0f354f1c6fcd190cef3, which is a source constant rather than the factory or tx.origin. It sends any optional ETH balance to a recipient the owner chooses."
+}
