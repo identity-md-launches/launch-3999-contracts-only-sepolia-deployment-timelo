@@ -81,7 +81,7 @@ contract TimeLockMerkleDropH09Test is Test {
         node01 = _hashPair(leaves[0], leaves[1]);
         node23 = _hashPair(leaves[2], leaves[3]);
         treeRoot = _hashPair(node01, node23);
-        // Constructed normally, so storage is the constructor's; then only the root immediates change.
+        // Constructed normally, so storage is the constructor's; then only the embedded roots change.
         treeDrop = new TimeLockMerkleDropH09();
         (bytes memory patched, uint256 replaced) = _replaceRoot(address(treeDrop).code, ROOT, treeRoot);
         assertGt(replaced, 0, "root not found in runtime");
@@ -752,18 +752,19 @@ contract TimeLockMerkleDropH09Test is Test {
         proof[1] = leafIndex < 2 ? node23 : node01;
     }
 
-    /// @dev Replaces every PUSH32 immediate equal to `from` with `to` and changes nothing else.
+    /// @dev Replaces every embedded copy of `from` with `to` and changes nothing else.
+    ///      Matches the bytes, not a PUSH32: solc may keep a repeated constant in the data section.
     function _replaceRoot(bytes memory code, bytes32 from, bytes32 to)
         private
         pure
         returns (bytes memory, uint256 replaced)
     {
-        for (uint256 i = 1; i + 32 <= code.length; ++i) {
+        for (uint256 i; i + 32 <= code.length; ++i) {
             bytes32 word;
             assembly ("memory-safe") {
                 word := mload(add(add(code, 32), i))
             }
-            if (word == from && code[i - 1] == 0x7f) {
+            if (word == from) {
                 assembly ("memory-safe") {
                     mstore(add(add(code, 32), i), to)
                 }

@@ -3,7 +3,7 @@ pragma solidity 0.8.24;
 
 import {Vm} from "forge-std/Vm.sol";
 import {TimeLockMerkleDropH09 as Drop} from "src/TimeLockMerkleDropH09.sol";
-import {H09Fixture, UNLOCK, EXPIRY, ROOT, OWNER} from "./H09Fixture.sol";
+import {H09Fixture, UNLOCK, EXPIRY, OWNER, treeLeaf, treeProof} from "./H09Fixture.sol";
 import {WalletGas} from "./WalletGas.sol";
 
 /// @dev Make the recipient's work visible to the wallet-gas comparison as well as in storage.
@@ -32,17 +32,17 @@ contract TimeLockMerkleDropH09LifecycleTest is H09Fixture, WalletGas {
 
     function test_claimAndSweepWindowsMeetWithoutOverlap() public {
         _donate(1 wei);
-        bytes32[] memory proof = new bytes32[](0);
+        bytes32[] memory proof = treeProof(0);
         vm.expectRevert(Drop.NotYetUnlocked.selector);
         vm.prank(alice);
-        drop.claim(255, ROOT, proof);
+        drop.claim(255, treeLeaf(0), proof);
         assertFalse(drop.isClaimed(255));
 
         _claimAndCheckLog(255, alice, UNLOCK);
         _claimAndCheckLog(256, bob, EXPIRY - 1);
         vm.expectRevert(Drop.AlreadyClaimed.selector);
         vm.prank(bob);
-        drop.claim(255, ROOT, proof);
+        drop.claim(255, treeLeaf(0), proof);
         vm.expectRevert(Drop.NotYetExpired.selector);
         vm.prank(OWNER);
         drop.sweepAfterExpiry(payable(bob));
@@ -53,7 +53,7 @@ contract TimeLockMerkleDropH09LifecycleTest is H09Fixture, WalletGas {
         assertFalse(drop.isWindowOpen());
         vm.expectRevert(Drop.DropExpired.selector);
         vm.prank(alice);
-        drop.claim(257, ROOT, proof);
+        drop.claim(257, treeLeaf(0), proof);
         assertFalse(drop.isClaimed(257));
         vm.prank(OWNER);
         drop.sweepAfterExpiry(payable(bob));
@@ -65,11 +65,12 @@ contract TimeLockMerkleDropH09LifecycleTest is H09Fixture, WalletGas {
 
     function test_deploymentAtExpiryCannotRestartTheClock() public {
         vm.warp(EXPIRY);
-        drop = new Drop();
+        drop = _deployTreeDrop();
         _donate(1 ether);
         assertFalse(drop.isWindowOpen());
+        bytes32[] memory proof = treeProof(0);
         vm.expectRevert(Drop.DropExpired.selector);
-        drop.claim(0, ROOT, new bytes32[](0));
+        drop.claim(0, treeLeaf(0), proof);
         vm.expectRevert(Drop.NotOwner.selector);
         vm.prank(bob, OWNER);
         drop.sweepAfterExpiry(payable(alice));
@@ -109,7 +110,7 @@ contract TimeLockMerkleDropH09LifecycleTest is H09Fixture, WalletGas {
 
     function test_claimAtWalletGas() public {
         vm.warp(UNLOCK);
-        bytes memory data = abi.encodeCall(drop.claim, (255, ROOT, new bytes32[](0)));
+        bytes memory data = abi.encodeCall(drop.claim, (255, treeLeaf(3), treeProof(3)));
         assertSameAtWalletGas(alice, address(drop), data);
         assertFalse(drop.isClaimed(255));
         _claimAndCheckLog(255, alice, UNLOCK);
@@ -193,10 +194,11 @@ contract TimeLockMerkleDropH09LifecycleTest is H09Fixture, WalletGas {
     function _claimAndCheckLog(uint256 index, address claimant, uint256 timestamp) private {
         vm.warp(timestamp);
         assertTrue(drop.isWindowOpen());
+        bytes32 leaf = treeLeaf(index % 4);
+        bytes32[] memory proof = treeProof(index % 4);
         vm.recordLogs();
         vm.prank(claimant, OWNER);
-        // OpenZeppelin accepts the configured root as a leaf with a zero-length proof.
-        drop.claim(index, ROOT, new bytes32[](0));
+        drop.claim(index, leaf, proof);
         Vm.Log[] memory logs = vm.getRecordedLogs();
         assertEq(logs.length, 1);
         assertEq(logs[0].emitter, address(drop));
@@ -205,7 +207,7 @@ contract TimeLockMerkleDropH09LifecycleTest is H09Fixture, WalletGas {
         assertEq(logs[0].topics[1], bytes32(uint256(9)));
         assertEq(logs[0].topics[2], bytes32(index));
         assertEq(logs[0].topics[3], bytes32(uint256(uint160(claimant))));
-        assertEq(logs[0].data, abi.encode(ROOT, timestamp));
+        assertEq(logs[0].data, abi.encode(leaf, timestamp));
         _assertRecord(index, claimant, timestamp);
     }
 
@@ -213,7 +215,7 @@ contract TimeLockMerkleDropH09LifecycleTest is H09Fixture, WalletGas {
         assertTrue(drop.isClaimed(index));
         (address claimant, bytes32 leaf, uint64 claimedAt) = drop.claimRecord(index);
         assertEq(claimant, expected);
-        assertEq(leaf, ROOT);
+        assertEq(leaf, treeLeaf(index % 4));
         assertEq(claimedAt, timestamp);
     }
 
