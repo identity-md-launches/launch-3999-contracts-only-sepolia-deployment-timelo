@@ -82,17 +82,21 @@ contract TimeLockMerkleDropH09 is ReentrancyGuard {
     }
 
     /// @notice Checks membership independently of time and claim status.
+    /// @dev Plain OpenZeppelin verification, so it is true for `(MERKLE_ROOT, [])`. `claim` is stricter:
+    ///      it also requires a non-empty proof.
     function verifyLeaf(bytes32 leaf, bytes32[] calldata proof) external pure returns (bool) {
         return MerkleProof.verify(proof, MERKLE_ROOT, leaf);
     }
 
     /// @notice Records the first successful claim for an index during the half-open claim window.
     /// @dev Checks intentionally run in time, duplicate, then proof order. No external calls occur.
+    ///      An empty proof is rejected: OpenZeppelin's verifier accepts it exactly when the leaf equals
+    ///      the public root, which proves no membership. A tree therefore needs at least two leaves.
     function claim(uint256 index, bytes32 leaf, bytes32[] calldata proof) external {
         if (block.timestamp < UNLOCK_AT) revert NotYetUnlocked();
         if (block.timestamp >= EXPIRES_AT) revert DropExpired();
         if (isClaimed(index)) revert AlreadyClaimed();
-        if (!MerkleProof.verify(proof, MERKLE_ROOT, leaf)) revert InvalidProof();
+        if (proof.length == 0 || !MerkleProof.verify(proof, MERKLE_ROOT, leaf)) revert InvalidProof();
 
         // The entire claim window is below type(uint64).max, so the timestamp cast is lossless.
         uint64 claimedAt = uint64(block.timestamp);

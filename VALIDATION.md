@@ -1,24 +1,37 @@
 # Local validation
 
-Final result: **34 tests passed, zero failed, zero skipped** with Foundry 1.8.4
-and Solidity `0.8.24+commit.e11b9ed9`. Ten fuzz tests each ran 1,024 cases with
+Final result of this revision: **40 tests passed, zero failed, zero skipped** with
+Foundry 1.8.3 and Solidity 0.8.24. Eleven fuzz tests each ran 1,024 cases with
 seed `0xd76e82fb9f5ede85271a68e9cca5759939aab76dd4428ad0bcfea2c92a134649`.
 
-The final test run used four worker threads and disabled Foundry's dynamic test
-linking so constructor and CREATE2 tests execute ordinary creation bytecode.
+## Revision: empty proofs
+
+A reviewer showed that `claim(index, MERKLE_ROOT, [])` succeeded for any caller.
+Reproduced with the reviewer's test, which failed on the previous tree with
+`next call did not revert as expected`. `claim` now reverts `InvalidProof()` for an
+empty proof; the reviewer's test passes. The consequence for a single-leaf tree
+and the limits of the guard are in the README under "Empty proofs are rejected".
+Whether the launch tree has at least two leaves was not and cannot be checked
+here: it is an open item for the organizer.
+
+Success-path tests previously used the root as the leaf. They now use real
+two-element proofs against a four-leaf test tree, on the built runtime with only
+its root replaced, as the README describes.
 
 ## Checks completed
 
 | Check | Result |
 | --- | --- |
 | Build with pinned Solidity version | Passed |
-| Unit, fuzz, and warp tests | 34 passed |
+| Unit, fuzz, and warp tests | 40 passed |
+| Reviewer's root-as-leaf proof test | Failed before the change, passes after |
 | `forge fmt --check` | Passed |
-| Vendored source SHA-256 checks | All 33 files matched |
+| `sha256sum --check lib/SHA256SUMS` | All 33 files match the repository's bytes |
+| Vendored files against upstream archives | 13 byte-identical, 20 whitespace-only differences, 0 content differences |
 | Constructor ABI | Zero arguments, nonpayable |
 | Compiler metadata | Solidity 0.8.24, Shanghai, optimizer 200 runs, bytecode hash `none` |
-| Application initcode | 2,344 bytes, no external library links |
-| Application runtime | 2,311 bytes, below the 24,576-byte limit |
+| Application initcode | 2,355 bytes, no external library links |
+| Application runtime | 2,322 bytes, below the 24,576-byte limit |
 | Protected-style runtime opcode scan | Passed |
 | Factory deployment and fixed owner | Passed |
 
@@ -27,27 +40,30 @@ claim methods, `owner()`, and `sweepAfterExpiry()`, plus the ETH receiver. Sourc
 review found no environment-dependent tests, external services, initializer,
 ownership mutation, token issuance, pause, or upgrade path.
 
-## Local compiler-cache limitation
+## Vendored sources
 
-The first plain `forge build` attempt returned
-`Error: Read-only file system (os error 30)`. An offline diagnostic confirmed that
-the local compiler cache did not contain Solidity 0.8.24. For local checks only,
-the official 0.8.24 binary was downloaded from `ethereum/solc-bin`, checked against
-the release's SHA-256, and placed in disposable `test/scratch/`.
+The previous version of this file said all 33 vendored files matched their
+recorded hashes. That was wrong for the committed tree: the recorded hashes were
+upstream's, and `forge fmt` had re-wrapped twenty of the files, so
+`sha256sum --check lib/SHA256SUMS` failed for them. In this revision both upstream
+archives were downloaded again (their SHA-256 match `lib/DEPENDENCIES.md`), every
+upstream hash in the old list was confirmed against them, and each of the 33
+files was compared: 13 byte-identical, 20 identical once whitespace is removed,
+none different in content. `lib/SHA256SUMS` now records the repository's bytes
+and passes; the upstream hashes are kept as `lib/SHA256SUMS.upstream`.
 
-Successful commands used the identical compiler version pinned in the project:
+## Commands
 
 ```sh
-forge build --use test/scratch/solc-0.8.24 --sizes
-FOUNDRY_FUZZ_SEED=0xd76e82fb9f5ede85271a68e9cca5759939aab76dd4428ad0bcfea2c92a134649 forge test --use test/scratch/solc-0.8.24 --no-dynamic-test-linking --threads 4 -vv
+forge build
+FOUNDRY_FUZZ_SEED=0xd76e82fb9f5ede85271a68e9cca5759939aab76dd4428ad0bcfea2c92a134649 forge test
 forge fmt --check
 sha256sum --check lib/SHA256SUMS
 ```
 
-No compiler path or offline override is committed in `foundry.toml`, and no
-compiler binary is part of the deliverable. The ordinary commands in the README
-use the verifier's installed Solidity 0.8.24. Dependencies themselves are all
-vendored and require no network.
+These ran with the pinned compiler from the machine's installed versions. No
+compiler path or offline override is in `foundry.toml`, and no compiler binary is
+part of the deliverable. Dependencies are all vendored and need no network.
 
 ## Review notes and limits
 
@@ -66,10 +82,12 @@ disabling the detectors:
   guard error. A rejected receiver preserves the balance and claim records;
   another recipient can subsequently receive the entire balance.
 
-Success tests use the documented `leaf == root`, empty-proof input. The supplied
-interface's caller/index binding limitations and the absence of an organizer
-tree fixture are documented in the README. These tests do not establish
-identity authentication or an asset entitlement.
+Success tests use a four-leaf test tree, not the launch tree, whose leaves were
+not supplied; no claim against the real root is exercised end to end. The
+interface's caller/index binding limits are documented in the README and pinned
+by two tests (the same pair recorded at two indexes by two callers, and an
+interior node accepted as a leaf). These tests do not establish identity
+authentication or an asset entitlement.
 
 The pinned deployment-floor inputs were read. Their full network harness depends
 on deployment-stage manifest values and was not executed here; local tests cover
